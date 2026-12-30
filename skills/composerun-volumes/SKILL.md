@@ -9,14 +9,18 @@ Use this skill to inspect or modify files inside stack volumes, seed initial dat
 
 > **Docs**: ComposeRun documentation (https://composerun.eu/docs) is agent-friendly and can be queried for up-to-date details. Start from https://composerun.eu/llms.txt as the entry point.
 
+> **Tool discovery**: Volume and backup tools are not exposed directly on the MCP server — discover their exact parameter schemas via `search_tools` and invoke them via `call_tool`.
+
 > **Prerequisite**: The stack must be deployed at least once before browsing files, seeding, writing/deleting files, backing up, or restoring volumes.
 
 ## 1. Browse & Edit Volume Files
 
-1. List the stack's volumes with `list_stack_volumes` (or list all org volumes with `list_org_volumes`) to get `volumeName` and `volumeId`.
+1. List the stack's volumes with `list_stack_volumes` (or list all org volumes with `list_org_volumes`) to get both identifiers:
+   - Use **`volumeName`** for file browsing, editing, and seeding.
+   - Use **`volumeId`** for backups, exports, and restores.
 2. Inspect the directory tree with `list_volume_files`.
 3. Read a file with `read_volume_file`.
-4. Write or overwrite a single file with `write_volume_file`.
+4. Write or overwrite a single file with `write_volume_file` (if the service does not hot-reload config files, restart just that service via `control_stack_service` with `{ "action": "restart" }`).
 5. Delete a file (confirm with user first) with `delete_volume_file` (pass file path in request body).
 
 ## 2. Seed Configs or Data Into a Volume
@@ -24,8 +28,8 @@ Use this skill to inspect or modify files inside stack volumes, seed initial dat
 - **Single small file (no upload round-trip)**:
   - Call `seed_volume_inline_file` with `{ "filename": "...", "content": "...", "mode": 420 }` (`420` = `0644`, `0` defaults to `0644`).
 - **Multiple files / archive (`.tar`)**:
-  1. Call `create_volume_seed_upload_url` to get a presigned upload URL and upload key.
-  2. Upload the `.tar` archive to the presigned URL.
+  1. Call `create_volume_seed_upload_url` to get a presigned S3 upload URL and upload key.
+  2. Upload the `.tar` archive with an HTTP `PUT` to the presigned URL.
   3. Call `apply_volume_seed` with the upload key to extract it into the volume.
 
 ## 3. Database Tagging & Backup Policies
@@ -43,7 +47,7 @@ Use this skill to inspect or modify files inside stack volumes, seed initial dat
   1. Call `create_volume_export`.
   2. Poll `get_volume_export_job` until the download URL is ready.
 - **Restore a volume (DESTRUCTIVE — always confirm explicitly first!)**:
-  1. List stored backups with `list_volume_backups` (requires `edit` scope) to pick `backup_key` — or upload a `.tar` via `create_volume_restore_upload_url` to obtain a `backup_key`.
+  1. List stored backups with `list_volume_backups` (requires `edit` scope) to pick `backup_key` — or call `create_volume_restore_upload_url`, upload the `.tar` via HTTP `PUT` to the returned presigned URL, and use the returned key as `backup_key`.
   2. Ask the user to confirm overwriting the volume and choose `execution_mode`: `cold` (safer, stops writers) or `hot`.
   3. Call `restore_volume` (requires `delete` scope) with `{ "backup_key": "...", "execution_mode": "cold" }`.
   4. Poll `get_volume_restore_job` until complete.
@@ -69,3 +73,4 @@ Use this skill to inspect or modify files inside stack volumes, seed initial dat
 ## 6. Guardrails
 
 - Always require explicit user confirmation before calling `restore_volume`, `delete_volume_backup`, or `delete_volume_file`.
+- If a tool fails with `403`, do not retry; tell the user which scope (`readonly`, `edit`, or `delete`) is required so they can reauthorize their MCP connection.

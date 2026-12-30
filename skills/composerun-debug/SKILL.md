@@ -9,6 +9,8 @@ Use this skill to quickly isolate and fix runtime or deployment issues on Compos
 
 > **Docs**: ComposeRun documentation (https://composerun.eu/docs) is agent-friendly and can be queried for up-to-date details. Start from https://composerun.eu/llms.txt as the entry point.
 
+> **Tool discovery**: Core tools (`get_logs_tree`, `get_stack_state`, `list_stack_activities`, `get_stack_activity_build_logs`, `get_stack_logs`, `list_projects`, `list_stacks`) are exposed directly on the MCP server. Other tools listed below (state events, log volume, metrics/stats, service/stack controls, secret listing) must be discovered via `search_tools` and invoked via `call_tool`.
+
 ## 1. Fast Triage Workflow
 
 1. **Find `projectId`, `stackId`, and service names in one call**:
@@ -35,7 +37,7 @@ Use this skill to quickly isolate and fix runtime or deployment issues on Compos
   - Call `stop_stack` or `resume_stack`.
 - **Fix compose or secret errors**:
   - Check existing secret names with `list_stack_secrets` (masked values are never returned).
-  - Preview compose changes with `preview_compose` before calling `update_stack` and `deploy_stack`.
+  - Preview compose changes with `preview_compose` before calling `update_stack` and `deploy_stack` (compose and secret edits only take effect after `deploy_stack`).
 - **Resource exhaustion**:
   - If memory, CPU, or disk is saturated, hand off to the `composerun-admin` workflow to review sizes and propose a resize.
 
@@ -52,3 +54,9 @@ Use this skill to quickly isolate and fix runtime or deployment issues on Compos
 | Live stats & historical metrics | `get_stack_stats`, `get_stack_metrics`, `get_project_current_metrics`, `get_project_metrics` | `readonly` |
 | Control a single service | `control_stack_service` | `edit` |
 | Stop / resume stack | `stop_stack`, `resume_stack` | `edit` |
+
+## 4. Guardrails
+
+- Confirm with the user before stopping a running stack or service (`stop_stack`, `control_stack_service` with `stop`) when it could disrupt live traffic.
+- Never echo sensitive secret values in chat responses.
+- If a tool fails with `403`, do not retry; tell the user which scope (`readonly`, `edit`, or `delete`) is required so they can reauthorize their MCP connection.

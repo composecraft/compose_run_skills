@@ -9,6 +9,8 @@ Use this skill to take a Docker Compose application from a local repository (or 
 
 > **Docs**: ComposeRun documentation (https://composerun.eu/docs) is agent-friendly and can be queried for up-to-date details. Start from https://composerun.eu/llms.txt as the entry point.
 
+> **Tool discovery**: Core deploy tools are exposed directly on the MCP server. Non-core tools listed below (such as `list_project_sizes`, `create_project`, `list_stack_secrets`, `get_dns_certificate_status`, and `delete_*`) must be discovered via `search_tools` (to inspect their exact parameter schema) and invoked via `call_tool`.
+
 ## 1. Compose Conventions for ComposeRun
 
 Apply these conventions when preparing a `docker-compose.yml` for ComposeRun:
@@ -24,6 +26,7 @@ Apply these conventions when preparing a `docker-compose.yml` for ComposeRun:
   - Build args: `build_arg.NODE_ENV=production`
   - Disable auto-deploy on push: `deploy_on_push=false`
   - Full example: `image: "git@https://gitlab.com/group/repo?context=apps/web&dockerfile=Dockerfile.prod&build_arg.ENV=prod#main"`
+  - Private repositories (and deploy-on-push webhooks) authenticate through the organization's connected GitHub App or Git integration (https://app.composerun.eu/settings/integrations) — never embed credentials or tokens in the URL.
 - **Use named volumes instead of host bind mounts**: absolute host paths (`/etc/...`, `/var/...`, `/home/...`, etc.) are rejected. Use named volumes (e.g., `pg_data:/var/lib/postgresql/data`) and seed config files via volume tools after the first deploy.
 - **Declare `ports:` for web services**: any service port you want to expose over HTTPS must be listed under `ports:` in the compose file.
 - **Externalize credentials with `${VAR}`**: never hardcode passwords, API keys, or tokens in `docker-compose.yml`; interpolate `${VAR_NAME}` and store values as stack secrets.
@@ -44,9 +47,10 @@ Apply these conventions when preparing a `docker-compose.yml` for ComposeRun:
    - Call `create_stack_secrets_batch` with `{ "secrets": [...] }` (up to 500 keys atomically; pass `override=true` to update existing keys).
    - Set `masked: true` for passwords, tokens, and private keys. Masked secrets cannot be read back or unmasked later.
    - Never print local `.env` secret values in chat responses.
+   - **Note**: `update_stack` and secret changes do not affect running containers until `deploy_stack` is called.
 5. **Deploy and wait for completion**:
    - Call `deploy_stack` (returns `202 Accepted` — deploys run asynchronously).
-   - Poll `list_stack_activities` until the latest `deploy` activity leaves `in_progress`.
+   - Poll `get_stack` until its status leaves `deploying` (and inspect `list_stack_activities` for the latest `deploy` activity details).
    - If it fails, call `get_stack_activity_build_logs` with that `activityId`.
    - If it succeeds, verify runtime health with `get_stack_state`.
 
@@ -54,11 +58,11 @@ Apply these conventions when preparing a `docker-compose.yml` for ComposeRun:
 
 The stack must be deployed at least once before attaching a domain. Always use `create_stack_domain` (it provisions the port, DNS record, TLS certificate, and reverse proxy in one call):
 
-- **Instant managed subdomain**:
+- **Instant managed subdomain** (`*.composerun.live`):
   ```json
   { "managed": true, "port": 3000, "tls_enable": true, "tls_force": true }
   ```
-- **Custom domain** (requires the user's DNS CNAME to point to the ComposeRun gateway, or a verified wildcard zone):
+- **Custom domain** (requires the user's DNS CNAME to point to `gateway.infra.composerun.dev`, or a verified wildcard zone):
   ```json
   { "managed": false, "dns": "app.example.com", "port": 3000, "tls_enable": true, "tls_force": true }
   ```
@@ -84,4 +88,4 @@ The stack must be deployed at least once before attaching a domain. Always use `
 ## 5. Guardrails
 
 - Always confirm with the user before creating a billable project (`create_project`) or deleting a stack, secret, or domain (`delete` scope).
-- If a tool fails with `403`, tell the user which scope (`readonly`, `edit`, or `delete`) is required so they can reauthorize their MCP connection.
+- If a tool fails with `403`, do not retry; tell the user which scope (`readonly`, `edit`, or `delete`) is required so they can reauthorize their MCP connection.

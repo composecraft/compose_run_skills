@@ -9,6 +9,8 @@ Use this skill to scale project resources, manage organization domain zones, ins
 
 > **Docs**: ComposeRun documentation (https://composerun.eu/docs) is agent-friendly and can be queried for up-to-date details. Start from https://composerun.eu/llms.txt as the entry point.
 
+> **Tool discovery**: Only `get_dns_overview` is exposed directly on the MCP server. All other tools listed below must be discovered via `search_tools` (to inspect their exact parameter schema) and invoked via `call_tool`.
+
 ## 1. Resize Project Capacity (CPU / RAM / Disk)
 
 1. Inspect the current project and live usage:
@@ -38,7 +40,7 @@ All billing tools are `readonly`:
 - **Claim a wildcard domain zone**:
   1. Call `create_org_domain_zone` with the base domain (requires a verified email).
   2. Give the user the TXT verification record to add in their DNS provider.
-  3. Call `verify_org_domain_zone` to complete verification and reserve the base domain.
+  3. Call `verify_org_domain_zone` to complete verification and reserve the base domain (a wildcard CNAME `*.<base-domain>` → `gateway.infra.composerun.dev` routes subdomains automatically).
 - **List / delete wildcard zones**: `list_org_domain_zones`, `delete_org_domain_zone` (confirm before deleting).
 
 ## 4. Key Tool Reference
@@ -57,3 +59,4 @@ All billing tools are `readonly`:
 ## 5. Guardrails
 
 - Always confirm with the user before resizing a project (billable change, irreversible disk growth) or deleting a project, stack, or domain zone (`delete` scope).
+- If a tool fails with `403`, do not retry; tell the user which scope (`readonly`, `edit`, or `delete`) is required so they can reauthorize their MCP connection.
